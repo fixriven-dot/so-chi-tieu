@@ -78,6 +78,13 @@ textarea{min-height:140px;font-family:ui-monospace,Menlo,Consolas,monospace;font
 .st-ok{border-left:5px solid var(--ok)}.st-warn{border-left:5px solid var(--warn)}.st-bad{border-left:5px solid var(--bad)}.st-over{border-left:5px solid var(--over)}
 .bd{display:inline-block;font-size:12px;font-weight:700;padding:0 8px;border-radius:999px;margin-left:6px;border:1px solid currentColor}
 .bd.ok{color:var(--ok)}.bd.warn{color:var(--warn)}.bd.bad{color:var(--bad)}.bd.over{background:var(--over);border-color:var(--over);color:#fff}
+.hero{background:linear-gradient(135deg,#0f766e,#115e59);color:#fff;border-radius:18px;padding:18px;margin-bottom:14px}
+.hero.neg{background:linear-gradient(135deg,#b91c1c,#7f1d1d)}
+.hero small{display:block;opacity:.85}.hero b{display:block;font-size:34px;line-height:1.15;letter-spacing:-.5px}
+.chips{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.chips span{background:rgba(255,255,255,.18);border-radius:999px;padding:4px 12px;font-size:13px}
+.day{display:flex;justify-content:space-between}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.donut{display:block;margin:4px auto 12px;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -240,10 +247,10 @@ function payForm(id){
   openSheet(`<h2>${owe?'Trả nợ':'Thu nợ'}: ${esc(d.person)}</h2><p class="note">Còn lại ${fmt(r)}. ${owe?'Số dư ví sẽ giảm':'Số dư ví sẽ tăng'} theo số tiền này.</p><label for="pa">Số tiền</label><input id="pa" inputmode="numeric" value="${money(d.monthly?Math.min(d.monthly,r):r)}" oninput="this.value=money(num(this.value))"><label for="pd">Ngày</label><input id="pd" type="date" value="${today()}"><div class="btns"><button onclick="debtPick('${owe?'repay':'collect'}')">Quay lại</button><button class="p" onclick="addPay('${id}',true)">${owe?'Trả nợ':'Thu nợ'}</button></div>`);
 }
 function catMgr(){
-  const row=t=>{const L=cats()[t];return `<h2>${t==='expense'?'Khoản chi':'Khoản thu'} của tôi</h2>`+(L.length?L.map((c,i)=>`<div class="pay"><span>${esc(c)}</span><button onclick="delCat('${t}',${i})">Xóa</button></div>`).join(''):'<p class="note">Chưa có danh mục riêng.</p>')+`<div style="display:flex;gap:8px;margin-top:8px"><input id="nc-${t}" placeholder="Tên mới"><button class="ic" style="width:auto;padding:0 14px" onclick="addCat('${t}')">Thêm</button></div>`};
+  const row=t=>{const L=cats()[t];return `<h2>${t==='expense'?'Khoản chi':'Khoản thu'} của tôi</h2>`+(L.length?L.map((c,i)=>`<div class="pay"><span>${esc(c)}</span><button onclick="delCat('${t}',${i})">Xóa</button></div>`).join(''):'<p class="note">Chưa có danh mục riêng.</p>')+`<div style="display:flex;gap:8px;margin-top:8px"><input id="ni-${t}" placeholder="😀" maxlength="4" style="width:56px"><input id="nc-${t}" placeholder="Tên mới"><button class="ic" style="width:auto;padding:0 14px" onclick="addCat('${t}')">Thêm</button></div>`};
   openSheet(`<h2>Danh mục của tôi</h2>`+row('expense')+row('income')+`<p class="note">Xóa một danh mục không làm mất các giao dịch đã ghi, danh mục đó vẫn hiện nếu còn giao dịch dùng nó.</p><div class="btns"><button onclick="closeSheet()">Đóng</button></div>`);
 }
-function addCat(t){const n=$('#nc-'+t).value.trim();if(!n)return;if(!catList(t).includes(n)){cats()[t].push(n);save()}catMgr()}
+function addCat(t){const n=$('#nc-'+t).value.trim();if(!n)return;if(!catList(t).includes(n)){cats()[t].push(n);const ic=$('#ni-'+t).value.trim();if(ic){S.icons=S.icons||{};S.icons[n]=ic}save()}catMgr()}
 function delCat(t,i){cats()[t].splice(i,1);save();catMgr()}
 let UQ=null,QL=[];
 function uqHTML(){return UQ?`<div class="box" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${esc(UQ.text)}</span><button class="ic" style="width:auto;padding:0 12px" onclick="UQ.undo();UQ=null;render()">Hoàn tác</button></div>`:''}
@@ -262,12 +269,26 @@ function cmpHTML(exp){
   const pe=allTx().filter(t=>t.type==='expense'&&t.date.startsWith(pk)).reduce((a,t)=>a+t.amount,0);
   return pe?`<p class="note" style="margin:-4px 0 12px">So với tháng ${d.getMonth()+1}: chi ${exp>=pe?'nhiều hơn':'ít hơn'} ${fmt(Math.abs(exp-pe))}</p>`:'';
 }
+const DI={'Ăn uống':'🍜','Thuốc lá':'🚬','Mylove':'💗','Nợ ngân hàng':'🏦','Hóa đơn':'🧾','Tiền điện':'💡','Chi tiêu cá nhân':'🛍️','Đi lại':'🚗','Nhà cửa':'🏠','Mua sắm':'🛒','Giải trí':'🎮','Sức khỏe':'💊','Học tập':'📚','Điều chỉnh số dư':'⚖️','Khác':'📦','Lương':'💰','Thưởng':'🎁','Đi vay':'📥','Cho vay':'📤','Trả nợ':'💸','Thu nợ':'🤝'};
+const ico=c=>(S.icons&&S.icons[c])||DI[c]||'🏷️';
+const sh=n=>n>=1e6?(n/1e6).toFixed(1).replace('.0','').replace('.',',')+' tr':n>=1e3?Math.round(n/1e3)+'k':String(Math.round(n));
+const PAL=['#0f766e','#d97706','#7c3aed','#db2777','#2563eb','#65a30d','#dc2626','#0891b2'];
+let CN=[];
+function showCat(i){QC=CN[i];Q='';view='list';render()}
 function catRows(cs){
-  const B=S.budgets||{},m=Object.fromEntries(cs),names=[...new Set([...cs.map(x=>x[0]),...Object.keys(B)])],mx=Math.max(...names.map(n=>m[n]||0),1);
-  return names.sort((a,b)=>(m[b]||0)-(m[a]||0)).map(c=>{
-    const v=m[c]||0,b=B[c],p=b?Math.min(100,v/b*100):v/mx*100,col=b?(v>b?'var(--out)':v>=b*.8?'var(--debt)':'var(--acc)'):'var(--acc)';
-    return `<div class="cat"><div><span>${esc(c)}</span><b>${fmt(v)}${b?' / '+fmt(b):''}</b></div><div class="bar"><i style="width:${p}%;background:${col}"></i></div></div>`;
+  const B=S.budgets||{},m=Object.fromEntries(cs),tot=cs.reduce((a,x)=>a+x[1],0);
+  const names=CN=[...new Set([...cs.map(x=>x[0]),...Object.keys(B)])].sort((a,b)=>(m[b]||0)-(m[a]||0));
+  let off=25;
+  const arcs=cs.map(([c,v])=>{const p=v/tot*100,i=names.indexOf(c),s=`<circle cx="21" cy="21" r="15.9155" fill="none" stroke="${PAL[i%8]}" stroke-width="7" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${off}" onclick="showCat(${i})" style="cursor:pointer"/>`;off-=p;return s}).join('');
+  const svg=tot?`<svg class="donut" viewBox="0 0 42 42" width="170" height="170"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--line)" stroke-width="7"/>${arcs}<text x="21" y="20" text-anchor="middle" font-size="3" fill="currentColor" opacity=".7">Tổng chi</text><text x="21" y="25" text-anchor="middle" font-size="4.2" font-weight="700" fill="currentColor">${sh(tot)}</text></svg>`:'';
+  return svg+names.map((c,i)=>{
+    const v=m[c]||0,b=B[c],pc=tot?Math.round(v/tot*100):0,col=b?(v>b?'var(--out)':v>=b*.8?'var(--debt)':'var(--acc)'):'';
+    return `<div class="cat" onclick="showCat(${i})" style="cursor:pointer"><div><span><i class="dot" style="background:${PAL[i%8]}"></i>${ico(c)} ${esc(c)} <small style="color:var(--mut)">${pc}%</small></span><b>${fmt(v)}${b?' / '+fmt(b):''}</b></div>${b?`<div class="bar"><i style="width:${Math.min(100,v/b*100)}%;background:${col}"></i></div>`:''}</div>`;
   }).join('');
+}
+function debtCard(d){
+  const r=remaining(d),p=Math.min(100,Math.max(0,(d.amount-r)/d.amount*100)),k=d.monthly&&r>0?Math.ceil(r/d.monthly):0;
+  return `<button class="item${stc(d)}" onclick="debtView('${d.id}')" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(d.person)}<small>${d.kind==='owe'?'Mình nợ':'Mình cho vay'}${d.affectsBalance?'':' · nợ cũ'}${r<=0?' · đã xong':''}${dueTxt(d)}${bdg(d)}</small></span><b class="debt">${fmt(r)}</b></div><div class="bar" style="margin-top:8px"><i style="width:${p}%;background:var(--ok)"></i></div><small style="display:block;margin-top:4px;color:var(--mut)">Đã trả ${Math.round(p)}%${k?' · còn khoảng '+k+' kỳ':''}</small></button>`;
 }
 function budgetForm(){
   const B=S.budgets||{},L=catList('expense');
@@ -338,33 +359,32 @@ function home(){
   const by={};tx.filter(t=>t.type==='expense').forEach(t=>by[t.category]=(by[t.category]||0)+t.amount);
   const cats=Object.entries(by).sort((a,b)=>b[1]-a[1]);
   const owe=S.debts.filter(d=>d.kind==='owe').reduce((a,d)=>a+remaining(d),0),lent=S.debts.filter(d=>d.kind==='lent').reduce((a,d)=>a+remaining(d),0);
-  return head()+`${uqHTML()}<div class="bal"><small>Số dư ví</small><b>${fmt(balance())}</b></div>
-  <div class="row2"><div class="box"><small>Thu trong tháng</small><b class="in">${fmt(inc)}</b></div><div class="box"><small>Chi trong tháng</small><b class="out">${fmt(exp)}</b></div></div>
+  return head()+`${uqHTML()}<div class="hero ${balance()<0?'neg':''}"><small>Số dư ví</small><b>${fmt(balance())}</b><div class="chips"><span>▲ Thu ${fmt(inc)}</span><span>▼ Chi ${fmt(exp)}</span></div></div>
   ${cmpHTML(exp)}<div class="row2"><div class="box"><small>Mình đang nợ</small><b class="debt">${fmt(owe)}</b></div><div class="box"><small>Người khác nợ mình</small><b class="debt">${fmt(lent)}</b></div></div>
   ${quickHTML()}${upcomingHTML()}<h2>Chi theo danh mục</h2>`+((cats.length||Object.keys(S.budgets||{}).length)?catRows(cats):`<div class="empty">Chưa có khoản chi nào trong tháng này.<br>Bấm nút + để thêm.</div>`);
 }
-let Q='';
+let Q='',QC='';
 const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
 function listBody(){
   const q=Q.trim();
   let tx=q?allTx().filter(t=>norm(t.category+' '+t.note+' '+t.amount).includes(norm(q))):monthTx();
-  tx=tx.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
+  if(QC)tx=tx.filter(t=>t.category===QC&&t.type==='expense');tx=tx.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
   if(!tx.length)return `<div class="empty">${q?'Không tìm thấy giao dịch nào.':'Chưa có giao dịch trong tháng này.'}</div>`;
   const sm=ty=>fmt(tx.filter(t=>t.type===ty).reduce((a,t)=>a+t.amount,0));
-  let out=q?`<p class="note">${tx.length} giao dịch · chi ${sm('expense')} · thu ${sm('income')}</p>`:'',last='';
+  const dayS={};tx.forEach(t=>{const s=dayS[t.date]=dayS[t.date]||{i:0,o:0};t.type==='income'?s.i+=t.amount:s.o+=t.amount});let out=q?`<p class="note">${tx.length} giao dịch · chi ${sm('expense')} · thu ${sm('income')}</p>`:'',last='';
   tx.forEach(t=>{
-    if(t.date!==last){last=t.date;const[y,m,d]=t.date.split('-');out+=`<div class="day">${d}/${m}/${y}</div>`}
-    out+=`<button class="item" onclick="${t.debtId?`debtView('${t.debtId}')`:`txForm('${t.id}')`}"><span>${esc(t.category)}<small>${esc(t.note)}</small></span><b class="${t.type==='income'?'in':'out'}">${t.type==='income'?'+':'−'}${fmt(t.amount)}</b></button>`;
+    if(t.date!==last){last=t.date;const[y,m,d]=t.date.split('-'),w=['CN','T2','T3','T4','T5','T6','T7'][new Date(+y,m-1,+d).getDay()],s=dayS[t.date];out+=`<div class="day"><span>${w}, ${d}/${m}${q?'/'+y:''}</span><span>${s.i?'thu '+sh(s.i)+' · ':''}chi ${sh(s.o)}</span></div>`}
+    out+=`<button class="item" onclick="${t.debtId?`debtView('${t.debtId}')`:`txForm('${t.id}')`}"><span>${ico(t.category)} ${esc(t.category)}<small>${esc(t.note)}</small></span><b class="${t.type==='income'?'in':'out'}">${t.type==='income'?'+':'−'}${fmt(t.amount)}</b></button>`;
   });
   return out;
 }
-function list(){return head()+`<input id="q" placeholder="Tìm theo ghi chú, danh mục, số tiền (mọi tháng)" value="${esc(Q)}" oninput="Q=this.value;$('#lb').innerHTML=listBody()" style="margin-bottom:8px"><div id="lb">${listBody()}</div>`}
+function list(){return head()+`<input id="q" placeholder="Tìm theo ghi chú, danh mục, số tiền (mọi tháng)" value="${esc(Q)}" oninput="Q=this.value;$('#lb').innerHTML=listBody()" style="margin-bottom:8px">${QC?`<p class="note">Danh mục: <b>${esc(QC)}</b> <button class="ic" style="width:auto;padding:0 10px;height:28px" onclick="QC='';render()">Bỏ lọc ✕</button></p>`:''}<div id="lb">${listBody()}</div>`}
 function debts(){
   let out=`<div class="top"><h1>Nợ</h1><button class="ic" style="width:auto;padding:0 14px" onclick="debtForm()">Thêm nợ</button></div>`;
   out+=planHTML();if(!S.debts.length)return out+`<div class="empty">Chưa có khoản nợ nào.<br>Khi thêm, bạn chọn được đây là nợ mới hay nợ đã có từ trước.</div>`;
   S.debts.slice().sort((a,b)=>(remaining(a)<=0)-(remaining(b)<=0)).forEach(d=>{
     const r=remaining(d);
-    out+=`<button class="item${stc(d)}" onclick="debtView('${d.id}')"><span>${esc(d.person)}<small>${d.kind==='owe'?'Mình nợ':'Mình cho vay'}${d.affectsBalance?'':' · nợ cũ'}${r<=0?' · đã xong':''}${dueTxt(d)}${bdg(d)}</small></span><b class="debt">${fmt(r)}</b></button>`;
+    out+=`${debtCard(d)}`;
   });
   return out;
 }
@@ -393,7 +413,7 @@ function txForm(id,ty0){
   openSheet(`<h2>${id?'Sửa giao dịch':'Thêm giao dịch'}</h2>
   ${segHTML(t.type,!id)}
   <label for="am">Số tiền</label><input id="am" inputmode="numeric" placeholder="0" value="${money(t.amount)}" oninput="this.value=money(num(this.value))"><div id="sug" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div>
-  <label for="ca">Danh mục</label><select id="ca"></select><button type="button" id="addcat" class="ic" style="width:auto;padding:0 12px;height:32px;margin-top:6px">+ Thêm danh mục</button><div id="newcat" style="display:none;margin-top:6px;gap:8px"><input id="ncn" placeholder="Tên danh mục mới" style="flex:1"><button type="button" id="ncok" class="ic" style="width:auto;padding:0 14px">Thêm</button></div>
+  <label for="ca">Danh mục</label><select id="ca"></select><button type="button" id="addcat" class="ic" style="width:auto;padding:0 12px;height:32px;margin-top:6px">+ Thêm danh mục</button><div id="newcat" style="display:none;margin-top:6px;gap:8px"><input id="nci" placeholder="😀" maxlength="4" style="width:56px"><input id="ncn" placeholder="Tên danh mục mới" style="flex:1"><button type="button" id="ncok" class="ic" style="width:auto;padding:0 14px">Thêm</button></div>
   <label for="no">Ghi chú</label><input id="no" value="${esc(t.note)}">
   <label for="da">Ngày</label><input id="da" type="date" value="${t.date}">
   <div class="btns">${id?'<button class="d" id="del">Xóa</button>':''}<button id="cx">Hủy</button><button class="p" id="ok">Lưu</button></div>`);
@@ -406,7 +426,7 @@ function txForm(id,ty0){
     $('#sug').querySelectorAll('button').forEach(b=>b.onclick=()=>{const s=L[b.dataset.i];t.category=s.c;fill();$('#no').value=s.n});};
   $('#am').addEventListener('input',sug);sug();
   $('#addcat').onclick=()=>{$('#newcat').style.display='flex';$('#ncn').focus()};
-  $('#ncok').onclick=()=>{const n=$('#ncn').value.trim();if(!n)return;const ty=document.querySelector('[name=ty]:checked').value;if(!catList(ty).includes(n)){cats()[ty].push(n);save()}t.category=n;fill();$('#newcat').style.display='none';$('#ncn').value=''};
+  $('#ncok').onclick=()=>{const n=$('#ncn').value.trim();if(!n)return;const ty=document.querySelector('[name=ty]:checked').value;if(!catList(ty).includes(n))cats()[ty].push(n);const ic=$('#nci').value.trim();if(ic){S.icons=S.icons||{};S.icons[n]=ic}save();t.category=n;fill();$('#newcat').style.display='none';$('#ncn').value=''};
   setTimeout(()=>$('#am').focus(),50);
   $('#cx').onclick=closeSheet;
   if(id)$('#del').onclick=()=>{S.tx=S.tx.filter(x=>x.id!==id);save();closeSheet();render()};
@@ -463,7 +483,7 @@ function backup(kind){
 function restoreForm(){
   openSheet(`<h2>Khôi phục</h2><p class="note">Dán nội dung sao lưu (dạng JSON) vào đây. Dữ liệu hiện tại sẽ bị thay thế.</p><label for="rf">Chọn file sao lưu (nếu có)</label><input id="rf" type="file" accept=".json,.txt,text/plain,application/json"><textarea id="rs" style="margin-top:8px"></textarea><div class="btns"><button onclick="closeSheet()">Hủy</button><button class="p" id="go">Khôi phục</button></div>`);
   $('#rf').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$('#rs').value=String(r.result)};r.readAsText(f)};
-  $('#go').onclick=()=>{try{const o=JSON.parse($('#rs').value);if(!Array.isArray(o.tx)||!Array.isArray(o.debts))throw 0;S={opening:o.opening||0,tx:o.tx,debts:o.debts,cats:o.cats,budgets:o.budgets};migrate();save();closeSheet();render()}catch(e){$('#rs').value='';$('#rs').placeholder='Nội dung không đúng định dạng JSON sao lưu. Hãy dán lại toàn bộ bản sao lưu.'}};
+  $('#go').onclick=()=>{try{const o=JSON.parse($('#rs').value);if(!Array.isArray(o.tx)||!Array.isArray(o.debts))throw 0;S={opening:o.opening||0,tx:o.tx,debts:o.debts,cats:o.cats,budgets:o.budgets,icons:o.icons};migrate();save();closeSheet();render()}catch(e){$('#rs').value='';$('#rs').placeholder='Nội dung không đúng định dạng JSON sao lưu. Hãy dán lại toàn bộ bản sao lưu.'}};
 }
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 migrate();render();initDb();
