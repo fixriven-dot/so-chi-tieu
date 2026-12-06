@@ -71,6 +71,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 textarea{min-height:140px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
 .pay{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .pay button{background:none;border:0;color:var(--out)}
+
+:root{--ok:#15803d;--warn:#b45309;--bad:#dc2626;--over:#991b1b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--ok:#4ade80;--warn:#facc15;--bad:#f87171;--over:#dc2626}}
+:root[data-theme="dark"]{--ok:#4ade80;--warn:#facc15;--bad:#f87171;--over:#dc2626}
+.st-ok{border-left:5px solid var(--ok)}.st-warn{border-left:5px solid var(--warn)}.st-bad{border-left:5px solid var(--bad)}.st-over{border-left:5px solid var(--over)}
+.bd{display:inline-block;font-size:12px;font-weight:700;padding:0 8px;border-radius:999px;margin-left:6px;border:1px solid currentColor}
+.bd.ok{color:var(--ok)}.bd.warn{color:var(--warn)}.bd.bad{color:var(--bad)}.bd.over{background:var(--over);border-color:var(--over);color:#fff}
 </style>
 </head>
 <body>
@@ -121,12 +128,38 @@ function nextDue(d){
   }
   return null;
 }
-const dueTxt=d=>{const n=nextDue(d);return n?' · kỳ tới '+dm(n.date):''};
+const dueTxt=d=>{const c=curStatus(d);if(c&&c.st==='overdue')return ' · quá hạn '+dm(c.date);const n=nextDue(d);return n?' · kỳ tới '+dm(n.date):''};
+function curStatus(d){
+  if(!d.dueDay||remaining(d)<=0)return null;
+  const t=new Date(today()+'T00:00:00'),y=t.getFullYear(),m=t.getMonth(),c=new Date(y,m,Math.min(d.dueDay,new Date(y,m+1,0).getDate())),ym=today().slice(0,7),iso=ym+'-'+String(c.getDate()).padStart(2,'0');
+  if(d.endDate&&iso>d.endDate)return null;
+  const st=(d.payments||[]).some(p=>p.date.startsWith(ym))?'paid':(d.skip||[]).includes(ym)?'skipped':c<t?'overdue':'upcoming';
+  return{st,date:iso,days:Math.round((c-t)/864e5),amt:Math.min(d.monthly||remaining(d),remaining(d))};
+}
+function skipMonth(id){const d=S.debts.find(x=>x.id===id),ym=today().slice(0,7);d.skip=[...(d.skip||[]),ym];save();setUQ('Đã bỏ qua kỳ tháng '+Number(ym.slice(5))+' của '+d.person,()=>{d.skip=d.skip.filter(x=>x!==ym);save()});render()}
+function stat(days,st){
+  if(st==='paid')return['ok','Đã trả'];
+  if(st==='overdue')return['over','Quá hạn '+(-days)+' ngày'];
+  return days<=7?['bad',days===0?'Hôm nay':'Còn '+days+' ngày']:['warn','Còn '+days+' ngày'];
+}
+const badge=(days,st)=>{const[k,l]=stat(days,st);return `<span class="bd ${k}">${l}</span>`};
+const sCls=(days,st)=>' st-'+stat(days,st)[0];
+function debtSt(d){const c=curStatus(d);if(c&&c.st!=='skipped')return stat(c.days,c.st);const n=nextDue(d);return n?stat(n.days,'upcoming'):null}
+const stc=d=>{const s=debtSt(d);return s?' st-'+s[0]:''};
+const bdg=d=>{const s=debtSt(d);return s?`<span class="bd ${s[0]}">${s[1]}</span>`:''};
 function upcomingHTML(){
-  const L=S.debts.filter(d=>d.kind==='owe').map(d=>({d,n:nextDue(d)})).filter(x=>x.n).sort((a,b)=>a.n.date.localeCompare(b.n.date));
-  if(!L.length)return '';
-  const mk=today().slice(0,7),sum=L.filter(x=>x.n.date.slice(0,7)===mk).reduce((a,x)=>a+x.n.amt,0);
-  return `<h2>Sắp đến hạn trả</h2><p class="note" style="margin:0 0 8px">${sum?'Còn phải trả trong tháng '+Number(mk.slice(5))+': '+fmt(sum):'Tháng '+Number(mk.slice(5))+' không còn khoản nào đến hạn'}</p>`+L.map(x=>`<button class="item" onclick="debtView('${x.d.id}')"><span>${esc(x.d.person)}<small>${dm(x.n.date)} · ${x.n.days===0?'hôm nay':'còn '+x.n.days+' ngày'}</small></span><b class="${x.n.days<=7?'out':'debt'}">${fmt(x.n.amt)}</b></button>`).join('');
+  const O=S.debts.filter(d=>d.kind==='owe'),mk=today().slice(0,7),mn=Number(mk.slice(5));
+  const cur=O.map(d=>({d,c:curStatus(d)})).filter(x=>x.c&&x.c.st!=='skipped').sort((a,b)=>a.c.date.localeCompare(b.c.date));
+  const todo=cur.filter(x=>x.c.st!=='paid'),done=cur.filter(x=>x.c.st==='paid');
+  const nx=O.map(d=>({d,n:nextDue(d)})).filter(x=>x.n&&x.n.date.slice(0,7)>mk).sort((a,b)=>a.n.date.localeCompare(b.n.date));
+  if(!cur.length&&!nx.length)return '';
+  const sum=todo.reduce((a,x)=>a+x.c.amt,0),nm=n=>`<span onclick="debtView('${n.d.id}')" style="flex:1;cursor:pointer">${esc(n.d.person)}`;
+  const B='class="ic" style="width:auto;padding:0 10px;margin-left:8px"';
+  let out=`<h2>Đến hạn tháng ${mn}</h2><p class="note" style="margin:0 0 8px">${sum?'Còn phải trả: '+fmt(sum):'Tháng '+mn+' đã trả đủ ✓'}</p>`;
+  out+=todo.map(x=>{const o=x.c.st==='overdue';return `<div class="item${sCls(x.c.days,x.c.st)}" style="align-items:center">${nm(x)}<small>${dm(x.c.date)}${badge(x.c.days,x.c.st)}</small></span><b>${fmt(x.c.amt)}</b>${o?`<button ${B} onclick="skipMonth('${x.d.id}')">Bỏ qua</button>`:''}<button ${B} onclick="payNow('${x.d.id}')">Đã trả</button></div>`}).join('');
+  out+=done.map(x=>`<div class="item${sCls(0,'paid')}" style="align-items:center">${nm(x)}<small>Tháng ${mn}${badge(0,'paid')}</small></span><b>✓</b></div>`).join('');
+  if(nx.length)out+=`<h2>Tháng sau</h2>`+nx.map(x=>`<div class="item${sCls(x.n.days,'upcoming')}" style="align-items:center">${nm(x)}<small>${dm(x.n.date)}${badge(x.n.days,'upcoming')}</small></span><b>${fmt(x.n.amt)}</b></div>`).join('');
+  return out;
 }
 const TS_KEY=KEY+'_ts';
 const getTs=()=>{try{return Number(localStorage.getItem(TS_KEY))||0}catch(e){return 0}};
@@ -212,6 +245,67 @@ function catMgr(){
 }
 function addCat(t){const n=$('#nc-'+t).value.trim();if(!n)return;if(!catList(t).includes(n)){cats()[t].push(n);save()}catMgr()}
 function delCat(t,i){cats()[t].splice(i,1);save();catMgr()}
+let UQ=null,QL=[];
+function uqHTML(){return UQ?`<div class="box" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${esc(UQ.text)}</span><button class="ic" style="width:auto;padding:0 12px" onclick="UQ.undo();UQ=null;render()">Hoàn tác</button></div>`:''}
+function setUQ(text,undo){UQ={text,undo};clearTimeout(setUQ.t);setUQ.t=setTimeout(()=>{UQ=null;if(view==='home')render()},7000)}
+function quickHTML(){
+  const m={};
+  S.tx.filter(t=>t.type==='expense').forEach(t=>{const k=t.amount+'|'+t.category+'|'+t.note;m[k]=m[k]||{a:t.amount,c:t.category,n:t.note,k:0};m[k].k++});
+  QL=Object.values(m).filter(x=>x.k>=3).sort((a,b)=>b.k-a.k).slice(0,6);
+  if(!QL.length)return '';
+  return `<h2>Ghi nhanh</h2><div style="display:flex;flex-wrap:wrap;gap:6px">`+QL.map((x,i)=>`<button class="ic" style="width:auto;height:auto;padding:8px 12px" onclick="quickAdd(${i})">${esc(x.n||x.c)} · ${x.a.toLocaleString('vi-VN')}</button>`).join('')+`</div>`;
+}
+function quickAdd(i){const x=QL[i],id=uid();S.tx.push({id,created:Date.now(),type:'expense',amount:x.a,category:x.c,note:x.n,date:today(),walletId:'main',paidBy:'me',isShared:false});save();month=today().slice(0,7);setUQ('Đã ghi '+(x.n||x.c)+' '+fmt(x.a),()=>{S.tx=S.tx.filter(t=>t.id!==id);save()});render()}
+function payNow(id){const d=S.debts.find(x=>x.id===id),n=nextDue(d);if(!n)return;const pid=uid();d.payments=d.payments||[];d.payments.push({id:pid,amount:n.amt,date:today()});save();setUQ('Đã ghi trả '+d.person+' '+fmt(n.amt),()=>{d.payments=d.payments.filter(p=>p.id!==pid);save()});render()}
+function cmpHTML(exp){
+  const[y,m]=month.split('-').map(Number),d=new Date(y,m-2,1),pk=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+  const pe=allTx().filter(t=>t.type==='expense'&&t.date.startsWith(pk)).reduce((a,t)=>a+t.amount,0);
+  return pe?`<p class="note" style="margin:-4px 0 12px">So với tháng ${d.getMonth()+1}: chi ${exp>=pe?'nhiều hơn':'ít hơn'} ${fmt(Math.abs(exp-pe))}</p>`:'';
+}
+function catRows(cs){
+  const B=S.budgets||{},m=Object.fromEntries(cs),names=[...new Set([...cs.map(x=>x[0]),...Object.keys(B)])],mx=Math.max(...names.map(n=>m[n]||0),1);
+  return names.sort((a,b)=>(m[b]||0)-(m[a]||0)).map(c=>{
+    const v=m[c]||0,b=B[c],p=b?Math.min(100,v/b*100):v/mx*100,col=b?(v>b?'var(--out)':v>=b*.8?'var(--debt)':'var(--acc)'):'var(--acc)';
+    return `<div class="cat"><div><span>${esc(c)}</span><b>${fmt(v)}${b?' / '+fmt(b):''}</b></div><div class="bar"><i style="width:${p}%;background:${col}"></i></div></div>`;
+  }).join('');
+}
+function budgetForm(){
+  const B=S.budgets||{},L=catList('expense');
+  openSheet(`<h2>Ngân sách mỗi tháng</h2><p class="note">Để trống nếu không đặt mức cho mục đó.</p>`+L.map((c,i)=>`<label for="bg${i}">${esc(c)}</label><input id="bg${i}" inputmode="numeric" value="${money(B[c])}" oninput="this.value=money(num(this.value))">`).join('')+`<div class="btns"><button onclick="closeSheet()">Hủy</button><button class="p" onclick="saveBudget()">Lưu</button></div>`);
+}
+function saveBudget(){const B={};catList('expense').forEach((c,i)=>{const v=num($('#bg'+i).value);if(v)B[c]=v});S.budgets=B;save();closeSheet();render()}
+function schedule(){
+  const M={},skip=[];
+  S.debts.filter(d=>d.kind==='owe'&&remaining(d)>0).forEach(d=>{
+    const c=curStatus(d),n=(c&&c.st==='overdue')?c:nextDue(d);if(!n||!d.monthly){skip.push(d.person);return}
+    let r=remaining(d),y=+n.date.slice(0,4),m=+n.date.slice(5,7),k=0;
+    while(r>0&&k<120){const ym=y+'-'+String(m).padStart(2,'0'),p=Math.min(d.monthly,r);M[ym]=(M[ym]||0)+p;r-=p;k++;m++;if(m>12){m=1;y++}}
+  });
+  return{M,skip};
+}
+function planHTML(){
+  const{M,skip}=schedule(),ks=Object.keys(M).sort();
+  if(!ks.length)return '';
+  const lab=ym=>Number(ym.slice(5))+'/'+ym.slice(0,4);
+  return `<div class="box" style="margin-bottom:12px"><small>Lộ trình trả nợ (theo lịch đã cài)</small><b>Dự kiến hết nợ: tháng ${lab(ks[ks.length-1])}</b><div style="margin-top:8px">`+ks.slice(0,12).map(k=>`<div class="pay"><span>Tháng ${lab(k)}</span><b>${fmt(M[k])}</b></div>`).join('')+`</div>`+(ks.length>12?`<p class="note">…và ${ks.length-12} tháng nữa</p>`:'')+(skip.length?`<p class="note">Chưa tính (chưa có lịch trả): ${esc(skip.join(', '))}</p>`:'')+`</div>`;
+}
+function allTx(){
+  const v=[];
+  S.debts.forEach(d=>{const ow=d.kind==='owe';
+    if(d.affectsBalance)v.push({id:'d-'+d.id,debtId:d.id,created:0,type:ow?'income':'expense',amount:d.amount,category:ow?'Đi vay':'Cho vay',note:d.person,date:d.date});
+    (d.payments||[]).forEach(p=>v.push({id:'p-'+p.id,debtId:d.id,created:0,type:ow?'expense':'income',amount:p.amount,category:ow?'Trả nợ':'Thu nợ',note:d.person,date:p.date}));
+  });
+  return S.tx.concat(v);
+}
+function reconcile(){
+  openSheet(`<h2>Đối chiếu số dư</h2><p class="note">Số dư trong app: <b>${fmt(balance())}</b>. Nhập số dư thật của ví, app sẽ tạo một khoản "Điều chỉnh số dư" cho phần chênh lệch.</p><label for="rb">Số dư thật</label><input id="rb" value="${sm(String(Math.round(balance())))}" oninput="this.value=sm(this.value)"><div class="btns"><button onclick="closeSheet()">Hủy</button><button class="p" onclick="doReconcile()">Điều chỉnh</button></div>`);
+}
+function doReconcile(){
+  const diff=snum($('#rb').value)-balance();
+  if(Math.abs(diff)<1){closeSheet();return}
+  S.tx.push({id:uid(),created:Date.now(),type:diff>0?'income':'expense',amount:Math.round(Math.abs(diff)),category:'Điều chỉnh số dư',note:'Điều chỉnh về số dư thật',date:today(),walletId:'main',paidBy:'me',isShared:false});
+  save();month=today().slice(0,7);closeSheet();render();
+}
 function saveSched(id){
   const d=S.debts.find(x=>x.id===id),dd=num($('#dd').value);
   d.dueDay=dd>=1&&dd<=31?dd:0;d.monthly=num($('#mo').value);d.endDate=$('#en').value||'';
@@ -235,7 +329,7 @@ function balance(){
 }
 function shiftMonth(n){const[y,m]=month.split('-').map(Number);const d=new Date(y,m-1+n,1);month=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');render()}
 const monthLabel=()=>'Tháng '+Number(month.slice(5))+'/'+month.slice(0,4);
-const monthTx=()=>S.tx.filter(t=>t.date.startsWith(month));
+const monthTx=()=>allTx().filter(t=>t.date.startsWith(month));
 
 function head(){return `<div class="top"><h1>Sổ chi tiêu</h1><div class="mon"><button class="ic" onclick="shiftMonth(-1)" aria-label="Tháng trước">‹</button><span>${monthLabel()}</span><button class="ic" onclick="shiftMonth(1)" aria-label="Tháng sau">›</button></div></div>`}
 
@@ -244,34 +338,40 @@ function home(){
   const by={};tx.filter(t=>t.type==='expense').forEach(t=>by[t.category]=(by[t.category]||0)+t.amount);
   const cats=Object.entries(by).sort((a,b)=>b[1]-a[1]);
   const owe=S.debts.filter(d=>d.kind==='owe').reduce((a,d)=>a+remaining(d),0),lent=S.debts.filter(d=>d.kind==='lent').reduce((a,d)=>a+remaining(d),0);
-  return head()+`<div class="bal"><small>Số dư ví</small><b>${fmt(balance())}</b></div>
+  return head()+`${uqHTML()}<div class="bal"><small>Số dư ví</small><b>${fmt(balance())}</b></div>
   <div class="row2"><div class="box"><small>Thu trong tháng</small><b class="in">${fmt(inc)}</b></div><div class="box"><small>Chi trong tháng</small><b class="out">${fmt(exp)}</b></div></div>
-  <div class="row2"><div class="box"><small>Mình đang nợ</small><b class="debt">${fmt(owe)}</b></div><div class="box"><small>Người khác nợ mình</small><b class="debt">${fmt(lent)}</b></div></div>
-  ${upcomingHTML()}<h2>Chi theo danh mục</h2>`+(cats.length?cats.map(([c,v])=>`<div class="cat"><div><span>${esc(c)}</span><b>${fmt(v)}</b></div><div class="bar"><i style="width:${v/cats[0][1]*100}%"></i></div></div>`).join(''):`<div class="empty">Chưa có khoản chi nào trong tháng này.<br>Bấm nút + để thêm.</div>`);
+  ${cmpHTML(exp)}<div class="row2"><div class="box"><small>Mình đang nợ</small><b class="debt">${fmt(owe)}</b></div><div class="box"><small>Người khác nợ mình</small><b class="debt">${fmt(lent)}</b></div></div>
+  ${quickHTML()}${upcomingHTML()}<h2>Chi theo danh mục</h2>`+((cats.length||Object.keys(S.budgets||{}).length)?catRows(cats):`<div class="empty">Chưa có khoản chi nào trong tháng này.<br>Bấm nút + để thêm.</div>`);
 }
-function list(){
-  const tx=monthTx().sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
-  if(!tx.length)return head()+`<div class="empty">Chưa có giao dịch trong tháng này.</div>`;
-  let out=head(),last='';
+let Q='';
+const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
+function listBody(){
+  const q=Q.trim();
+  let tx=q?allTx().filter(t=>norm(t.category+' '+t.note+' '+t.amount).includes(norm(q))):monthTx();
+  tx=tx.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
+  if(!tx.length)return `<div class="empty">${q?'Không tìm thấy giao dịch nào.':'Chưa có giao dịch trong tháng này.'}</div>`;
+  const sm=ty=>fmt(tx.filter(t=>t.type===ty).reduce((a,t)=>a+t.amount,0));
+  let out=q?`<p class="note">${tx.length} giao dịch · chi ${sm('expense')} · thu ${sm('income')}</p>`:'',last='';
   tx.forEach(t=>{
     if(t.date!==last){last=t.date;const[y,m,d]=t.date.split('-');out+=`<div class="day">${d}/${m}/${y}</div>`}
-    out+=`<button class="item" onclick="txForm('${t.id}')"><span>${esc(t.category)}<small>${esc(t.note)}</small></span><b class="${t.type==='income'?'in':'out'}">${t.type==='income'?'+':'−'}${fmt(t.amount)}</b></button>`;
+    out+=`<button class="item" onclick="${t.debtId?`debtView('${t.debtId}')`:`txForm('${t.id}')`}"><span>${esc(t.category)}<small>${esc(t.note)}</small></span><b class="${t.type==='income'?'in':'out'}">${t.type==='income'?'+':'−'}${fmt(t.amount)}</b></button>`;
   });
   return out;
 }
+function list(){return head()+`<input id="q" placeholder="Tìm theo ghi chú, danh mục, số tiền (mọi tháng)" value="${esc(Q)}" oninput="Q=this.value;$('#lb').innerHTML=listBody()" style="margin-bottom:8px"><div id="lb">${listBody()}</div>`}
 function debts(){
   let out=`<div class="top"><h1>Nợ</h1><button class="ic" style="width:auto;padding:0 14px" onclick="debtForm()">Thêm nợ</button></div>`;
-  if(!S.debts.length)return out+`<div class="empty">Chưa có khoản nợ nào.<br>Khi thêm, bạn chọn được đây là nợ mới hay nợ đã có từ trước.</div>`;
+  out+=planHTML();if(!S.debts.length)return out+`<div class="empty">Chưa có khoản nợ nào.<br>Khi thêm, bạn chọn được đây là nợ mới hay nợ đã có từ trước.</div>`;
   S.debts.slice().sort((a,b)=>(remaining(a)<=0)-(remaining(b)<=0)).forEach(d=>{
     const r=remaining(d);
-    out+=`<button class="item" onclick="debtView('${d.id}')"><span>${esc(d.person)}<small>${d.kind==='owe'?'Mình nợ':'Mình cho vay'}${d.affectsBalance?'':' · nợ cũ'}${r<=0?' · đã xong':''}${dueTxt(d)}</small></span><b class="debt">${fmt(r)}</b></button>`;
+    out+=`<button class="item${stc(d)}" onclick="debtView('${d.id}')"><span>${esc(d.person)}<small>${d.kind==='owe'?'Mình nợ':'Mình cho vay'}${d.affectsBalance?'':' · nợ cũ'}${r<=0?' · đã xong':''}${dueTxt(d)}${bdg(d)}</small></span><b class="debt">${fmt(r)}</b></button>`;
   });
   return out;
 }
 function more(){
   return `<div class="top"><h1>Khác</h1></div>
   <div class="box"><small>Số dư đầu kỳ (tiền đang có lúc bắt đầu dùng app)</small><input id="open" value="${money(S.opening)}" oninput="this.value=sm(this.value)"><div class="btns"><button class="p" onclick="S.opening=snum($('#open').value);save();toast()">Lưu số dư đầu kỳ</button></div></div>
-  <div class="box" style="margin-top:10px"><small>Danh mục thu chi</small><div class="btns"><button onclick="catMgr()">Quản lý danh mục của tôi</button></div></div>
+  <div class="box" style="margin-top:10px"><small>Danh mục thu chi</small><div class="btns"><button onclick="catMgr()">Quản lý danh mục của tôi</button></div><div class="btns" style="margin-top:8px"><button onclick="budgetForm()">Đặt ngân sách tháng</button></div><div class="btns" style="margin-top:8px"><button onclick="reconcile()">Đối chiếu số dư ví</button></div></div>
   <div class="box" style="margin-top:10px"><small>Sao lưu và xuất dữ liệu</small><div class="btns"><button onclick="backup('json')">Sao lưu</button><button onclick="backup('csv')">Xuất CSV</button><button onclick="restoreForm()">Khôi phục</button></div></div>
   
   <p class="note">Dữ liệu nằm trong máy này. Hãy sao lưu ra file định kỳ, nhất là trước khi đổi điện thoại hoặc xóa dữ liệu trình duyệt.</p>`;
@@ -292,13 +392,19 @@ function txForm(id,ty0){
   const t=id?S.tx.find(x=>x.id===id):{type:ty0||'expense',date:today(),category:'',amount:0,note:''};
   openSheet(`<h2>${id?'Sửa giao dịch':'Thêm giao dịch'}</h2>
   ${segHTML(t.type,!id)}
-  <label for="am">Số tiền</label><input id="am" inputmode="numeric" placeholder="0" value="${money(t.amount)}" oninput="this.value=money(num(this.value))">
+  <label for="am">Số tiền</label><input id="am" inputmode="numeric" placeholder="0" value="${money(t.amount)}" oninput="this.value=money(num(this.value))"><div id="sug" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div>
   <label for="ca">Danh mục</label><select id="ca"></select><button type="button" id="addcat" class="ic" style="width:auto;padding:0 12px;height:32px;margin-top:6px">+ Thêm danh mục</button><div id="newcat" style="display:none;margin-top:6px;gap:8px"><input id="ncn" placeholder="Tên danh mục mới" style="flex:1"><button type="button" id="ncok" class="ic" style="width:auto;padding:0 14px">Thêm</button></div>
   <label for="no">Ghi chú</label><input id="no" value="${esc(t.note)}">
   <label for="da">Ngày</label><input id="da" type="date" value="${t.date}">
   <div class="btns">${id?'<button class="d" id="del">Xóa</button>':''}<button id="cx">Hủy</button><button class="p" id="ok">Lưu</button></div>`);
   const fill=()=>{const ty=document.querySelector('[name=ty]:checked').value;const L=catList(ty);$('#ca').innerHTML=L.map(c=>`<option ${c===t.category?'selected':''}>${esc(c)}</option>`).join('')};
   fill();document.querySelectorAll('[name=ty]').forEach(r=>r.onchange=()=>{if(r.value==='debt'){debtMenu();return}t.category='';fill()});
+  const sug=()=>{const a=num($('#am').value),ty=document.querySelector('[name=ty]:checked').value,m={};
+    if(a)S.tx.filter(x=>x.type===ty&&x.amount===a&&x.id!==id).forEach(x=>{const k=x.category+'\u0001'+x.note;m[k]=m[k]||{c:x.category,n:x.note,k:0};m[k].k++});
+    const L=Object.values(m).sort((p,q)=>q.k-p.k).slice(0,3);
+    $('#sug').innerHTML=L.map((s,i)=>`<button type="button" class="ic" style="width:auto;height:auto;padding:6px 10px" data-i="${i}">${esc(s.c)}${s.n?' · '+esc(s.n):''} (${s.k})</button>`).join('');
+    $('#sug').querySelectorAll('button').forEach(b=>b.onclick=()=>{const s=L[b.dataset.i];t.category=s.c;fill();$('#no').value=s.n});};
+  $('#am').addEventListener('input',sug);sug();
   $('#addcat').onclick=()=>{$('#newcat').style.display='flex';$('#ncn').focus()};
   $('#ncok').onclick=()=>{const n=$('#ncn').value.trim();if(!n)return;const ty=document.querySelector('[name=ty]:checked').value;if(!catList(ty).includes(n)){cats()[ty].push(n);save()}t.category=n;fill();$('#newcat').style.display='none';$('#ncn').value=''};
   setTimeout(()=>$('#am').focus(),50);
@@ -357,7 +463,7 @@ function backup(kind){
 function restoreForm(){
   openSheet(`<h2>Khôi phục</h2><p class="note">Dán nội dung sao lưu (dạng JSON) vào đây. Dữ liệu hiện tại sẽ bị thay thế.</p><label for="rf">Chọn file sao lưu (nếu có)</label><input id="rf" type="file" accept=".json,.txt,text/plain,application/json"><textarea id="rs" style="margin-top:8px"></textarea><div class="btns"><button onclick="closeSheet()">Hủy</button><button class="p" id="go">Khôi phục</button></div>`);
   $('#rf').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$('#rs').value=String(r.result)};r.readAsText(f)};
-  $('#go').onclick=()=>{try{const o=JSON.parse($('#rs').value);if(!Array.isArray(o.tx)||!Array.isArray(o.debts))throw 0;S={opening:o.opening||0,tx:o.tx,debts:o.debts,cats:o.cats};migrate();save();closeSheet();render()}catch(e){$('#rs').value='';$('#rs').placeholder='Nội dung không đúng định dạng JSON sao lưu. Hãy dán lại toàn bộ bản sao lưu.'}};
+  $('#go').onclick=()=>{try{const o=JSON.parse($('#rs').value);if(!Array.isArray(o.tx)||!Array.isArray(o.debts))throw 0;S={opening:o.opening||0,tx:o.tx,debts:o.debts,cats:o.cats,budgets:o.budgets};migrate();save();closeSheet();render()}catch(e){$('#rs').value='';$('#rs').placeholder='Nội dung không đúng định dạng JSON sao lưu. Hãy dán lại toàn bộ bản sao lưu.'}};
 }
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 migrate();render();initDb();
