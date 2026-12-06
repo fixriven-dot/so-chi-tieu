@@ -85,6 +85,7 @@ textarea{min-height:140px;font-family:ui-monospace,Menlo,Consolas,monospace;font
 .day{display:flex;justify-content:space-between}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
 .donut{display:block;margin:4px auto 12px;color:var(--ink)}
+.st-info{border-left:5px solid var(--acc)}
 </style>
 </head>
 <body>
@@ -327,6 +328,46 @@ function doReconcile(){
   S.tx.push({id:uid(),created:Date.now(),type:diff>0?'income':'expense',amount:Math.round(Math.abs(diff)),category:'Điều chỉnh số dư',note:'Điều chỉnh về số dư thật',date:today(),walletId:'main',paidBy:'me',isShared:false});
   save();month=today().slice(0,7);closeSheet();render();
 }
+function insights(){
+  const L=[],tdy=today(),mk=tdy.slice(0,7),[Y,M,D]=tdy.split('-').map(Number),left=new Date(Y,M,0).getDate()-D+1;
+  const ymOf=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'),pk=ymOf(new Date(Y,M-2,1)),nk=ymOf(new Date(Y,M,1));
+  const add=(lv,t)=>L.push({lv,t}),bal=balance(),O=S.debts.filter(d=>d.kind==='owe');
+  const cs=O.map(d=>curStatus(d)).filter(c=>c&&(c.st==='overdue'||c.st==='upcoming')),due=cs.reduce((a,c)=>a+c.amt,0);
+  const over=O.filter(d=>{const c=curStatus(d);return c&&c.st==='overdue'});
+  if(over.length)add('bad',`Có ${over.length} kỳ nợ quá hạn chưa ghi: ${over.map(d=>d.person).join(', ')}. Nếu đã trả thì bấm "Đã trả" hoặc "Bỏ qua" ở mục Đến hạn.`);
+  if(bal<0)add('bad',`Số dư ví đang âm ${fmt(-bal)}. Hãy kiểm tra khoản chưa ghi hoặc dùng "Đối chiếu số dư ví" trong tab Khác.`);
+  if(due>0){
+    if(bal<due)add('bad',`Còn ${cs.length} kỳ nợ tháng này, tổng ${fmt(due)}, mà số dư chỉ ${fmt(bal)}: thiếu khoảng ${fmt(due-bal)}.`);
+    else{const free=bal-due,pd=Math.floor(free/left/1000)*1000;add(pd<50000?'warn':'ok',`Sau khi trả ${fmt(due)} nợ còn lại trong tháng, ví còn khoảng ${fmt(free)}, tức mức chi an toàn khoảng ${fmt(pd)}/ngày trong ${left} ngày còn lại.`)}
+  }
+  const sp=ym=>{const m={};S.tx.filter(t=>t.type==='expense'&&t.date.startsWith(ym)&&t.category!=='Điều chỉnh số dư').forEach(t=>m[t.category]=(m[t.category]||0)+t.amount);return m};
+  const a=sp(mk),b=sp(pk),ta=Object.values(a).reduce((x,y)=>x+y,0),top=Object.entries(a).sort((x,y)=>y[1]-x[1])[0];
+  const B=S.budgets||{};
+  Object.entries(B).forEach(([c,v])=>{const u=a[c]||0;if(u>=v)add('bad',`${c} đã vượt ngân sách (${fmt(u)} / ${fmt(v)}).`);else if(u>=v*.8)add('warn',`${c} đã dùng ${Math.round(u/v*100)}% ngân sách tháng.`)});
+  const up=Object.entries(a).filter(([c,v])=>b[c]&&v>=b[c]*1.3&&v-b[c]>=100000).sort((x,y)=>(y[1]-b[y[0]])-(x[1]-b[x[0]]))[0];
+  if(up)add('warn',`${up[0]} đang cao hơn cả tháng trước ${fmt(up[1]-b[up[0]])} (tăng ${Math.round((up[1]/b[up[0]]-1)*100)}%).`);
+  if(top&&ta>0&&top[1]/ta>=.3)add('info',`${top[0]} chiếm ${Math.round(top[1]/ta*100)}% chi tiêu tháng này (${fmt(top[1])})${b[top[0]]?`, tháng trước là ${fmt(b[top[0]])}`:''}.`);
+  const f={};S.tx.filter(t=>t.type==='expense'&&t.date.startsWith(mk)&&t.amount<150000).forEach(t=>{const x=f[t.category]=f[t.category]||{n:0,s:0};x.n++;x.s+=t.amount});
+  const fq=Object.entries(f).filter(([c,x])=>x.n>=8&&D>=7).sort((x,y)=>y[1].s-x[1].s)[0];
+  if(fq)add('info',`${fq[0]}: ${fq[1].n} lần chi nhỏ tháng này, tổng ${fmt(fq[1].s)}. Giữ nhịp này thì cả năm khoảng ${fmt(fq[1].s/D*365)}.`);
+  const rem=O.reduce((x,d)=>x+remaining(d),0);
+  if(rem>0){
+    const{M:Mm}=schedule(),ks=Object.keys(Mm).sort(),inc=S.tx.filter(t=>t.type==='income'&&t.date.startsWith(pk)&&(t.category==='Lương'||t.category==='Thưởng')).reduce((x,t)=>x+t.amount,0);
+    let s=`Tổng nợ còn ${fmt(rem)}`+(ks.length?`, dự kiến hết tháng ${Number(ks[ks.length-1].slice(5))}/${ks[ks.length-1].slice(0,4)}`:'')+'.';
+    if(Mm[nk]&&inc)s+=` Tháng sau cần trả khoảng ${fmt(Mm[nk])}, bằng ${Math.round(Mm[nk]/inc*100)}% lương tháng trước.`;
+    add(Mm[nk]&&inc&&Mm[nk]/inc>.5?'warn':'info',s);
+  }
+  if(!L.length)add('ok','Chưa có gì cần lưu ý. Hãy ghi chép đều để trợ lý có thêm số liệu.');
+  const o={bad:0,warn:1,info:2,ok:3};return L.sort((x,y)=>o[x.lv]-o[y.lv]);
+}
+function assistHTML(){
+  const L=insights(),r=x=>`<div class="item st-${x.lv}" style="align-items:flex-start"><span style="line-height:1.5">${esc(x.t)}</span></div>`;
+  return `<h2>🤖 Trợ lý</h2>`+L.slice(0,3).map(r).join('')+(L.length>3?`<button class="ic" style="width:auto;padding:0 14px;margin:2px 0 6px" onclick="assistAll()">Xem tất cả (${L.length})</button>`:'');
+}
+function assistAll(){
+  const L=insights();
+  openSheet(`<h2>🤖 Trợ lý</h2><p class="note">Nhận xét tự tính từ số liệu trong máy bạn, không gửi đi đâu.</p>`+L.map(x=>`<div class="item st-${x.lv}" style="align-items:flex-start"><span style="line-height:1.5">${esc(x.t)}</span></div>`).join('')+`<div class="btns"><button onclick="closeSheet()">Đóng</button></div>`);
+}
 function saveSched(id){
   const d=S.debts.find(x=>x.id===id),dd=num($('#dd').value);
   d.dueDay=dd>=1&&dd<=31?dd:0;d.monthly=num($('#mo').value);d.endDate=$('#en').value||'';
@@ -361,7 +402,7 @@ function home(){
   const owe=S.debts.filter(d=>d.kind==='owe').reduce((a,d)=>a+remaining(d),0),lent=S.debts.filter(d=>d.kind==='lent').reduce((a,d)=>a+remaining(d),0);
   return head()+`${uqHTML()}<div class="hero ${balance()<0?'neg':''}"><small>Số dư ví</small><b>${fmt(balance())}</b><div class="chips"><span>▲ Thu ${fmt(inc)}</span><span>▼ Chi ${fmt(exp)}</span></div></div>
   ${cmpHTML(exp)}<div class="row2"><div class="box"><small>Mình đang nợ</small><b class="debt">${fmt(owe)}</b></div><div class="box"><small>Người khác nợ mình</small><b class="debt">${fmt(lent)}</b></div></div>
-  ${quickHTML()}${upcomingHTML()}<h2>Chi theo danh mục</h2>`+((cats.length||Object.keys(S.budgets||{}).length)?catRows(cats):`<div class="empty">Chưa có khoản chi nào trong tháng này.<br>Bấm nút + để thêm.</div>`);
+  ${month===today().slice(0,7)?assistHTML():''}${quickHTML()}${upcomingHTML()}<h2>Chi theo danh mục</h2>`+((cats.length||Object.keys(S.budgets||{}).length)?catRows(cats):`<div class="empty">Chưa có khoản chi nào trong tháng này.<br>Bấm nút + để thêm.</div>`);
 }
 let Q='',QC='';
 const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
